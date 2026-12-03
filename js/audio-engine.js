@@ -71,6 +71,17 @@
         this.waveformData = new Uint8Array(this.analyser.fftSize);
         this.gain.connect(this.analyser);
         this.analyser.connect(this.ctx.destination);
+
+        // iOS Safari/Chrome use WebKit. Declaring a playback audio session
+        // prevents Web Audio from being treated as ambient sound and muted
+        // by the hardware ring/silent switch when the API is available.
+        if (navigator.audioSession) {
+          try {
+            navigator.audioSession.type = "playback";
+          } catch (error) {
+            // Audio Session API is optional.
+          }
+        }
       }
       if (this.ctx.state === "suspended") {
         await this.ctx.resume();
