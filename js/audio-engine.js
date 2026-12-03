@@ -20,6 +20,13 @@
     return count ? sum / count / 255 : 0;
   }
 
+  function isIOS() {
+    return (
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    );
+  }
+
   class AudioEngine {
     constructor() {
       this.ctx = null;
@@ -39,6 +46,11 @@
       this._bassAverage = 0;
       this._previousBass = 0;
       this._unlocked = false;
+      this.mediaMode = isIOS();
+      this.mediaElement = null;
+      this.mediaUrl = null;
+      this.mediaFailed = false;
+      this._mediaEndedHandler = null;
 
       this.features = {
         bass: 0,
@@ -61,7 +73,7 @@
         }
         this.ctx = new AudioContextClass({ latencyHint: "interactive" });
         this.gain = this.ctx.createGain();
-        this.gain.gain.value = 0.92;
+        this.gain.gain.value = this.mediaMode ? 0 : 0.92;
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 2048;
         this.analyser.smoothingTimeConstant = 0.72;
@@ -69,8 +81,8 @@
         this.analyser.maxDecibels = -18;
         this.frequencyData = new Uint8Array(this.analyser.frequencyBinCount);
         this.waveformData = new Uint8Array(this.analyser.fftSize);
-        this.gain.connect(this.analyser);
-        this.analyser.connect(this.ctx.destination);
+        this.analyser.connect(this.gain);
+        this.gain.connect(this.ctx.destination);
 
         // iOS Safari/Chrome use WebKit. Declaring a playback audio session
         // prevents Web Audio from being treated as ambient sound and muted
@@ -106,10 +118,80 @@
       return this.ctx.state === "running";
     }
 
+    _releaseMediaElement() {
+      if (this.mediaElement) {
+        this.mediaElement.onended = null;
+        this.mediaElement.onerror = null;
+        try {
+          this.mediaElement.pause();
+        } catch (error) {
+          // Media element may not have started.
+        }
+        try {
+          this.mediaElement.removeAttribute("src");
+          this.mediaElement.load();
+          this.mediaElement.remove();
+        } catch (error) {
+          // Already detached.
+        }
+      }
+      if (this.mediaUrl) {
+        try {
+          URL.revokeObjectURL(this.mediaUrl);
+        } catch (error) {
+          // URL may already be gone.
+        }
+      }
+      this.mediaElement = null;
+      this.mediaUrl = null;
+      this.mediaFailed = false;
+    }
+
+    _prepareMediaElement(file) {
+      this._releaseMediaElement();
+      if (!this.mediaMode || !file || !window.URL || typeof Audio === "undefined") {
+        return;
+      }
+      try {
+        const url = URL.createObjectURL(file);
+        const element = new Audio();
+        element.preload = "auto";
+        element.playsInline = true;
+        element.setAttribute("playsinline", "");
+        element.volume = 0.92;
+        element.style.display = "none";
+        const self = this;
+        element.addEventListener("ended", function () {
+          if (!self.playing) return;
+          self.playing = false;
+          self.startOffset = self.duration;
+          self._stopSource();
+          self._resetFeatures();
+          if (typeof self.onEnded === "function") self.onEnded();
+        });
+        element.addEventListener("error", function () {
+          self.mediaFailed = true;
+          if (self.gain) self.gain.gain.value = 0.92;
+        });
+        element.src = url;
+        document.body.appendChild(element);
+        element.load();
+        this.mediaElement = element;
+        this.mediaUrl = url;
+        if (this.ctx) this.gain.gain.value = 0;
+      } catch (error) {
+        this.mediaFailed = true;
+        this.mediaElement = null;
+        this.mediaUrl = null;
+        if (this.gain) this.gain.gain.value = 0.92;
+      }
+    }
+
     async loadFile(file) {
       await this.ensureContext();
       const arrayBuffer = await file.arrayBuffer();
       this._stopSource();
+      this._releaseMediaElement();
       this.playing = false;
       this.startOffset = 0;
       this.buffer = null;
@@ -142,6 +224,7 @@
       this.buffer = decoded;
       this.duration = decoded.duration;
       this.startOffset = 0;
+      this._prepareMediaElement(file);
       return decoded;
     }
 
@@ -174,6 +257,34 @@
 
       let offset = Number.isFinite(this.startOffset) ? this.startOffset : 0;
       if (offset >= this.duration - 0.03) offset = 0;
+
+      // iOS/WebKit: use a real HTMLAudioElement for output. Unlike pure
+      // Web Audio, HTML media playback is not muted by the ring/silent switch.
+      // The decoded buffer is still played through a zero-gain analyser chain
+      // so the visualizer keeps real FFT data.
+      if (this.mediaMode && this.mediaElement && !this.mediaFailed) {
+        try {
+          this.mediaElement.currentTime = offset;
+          this.mediaElement.volume = 0.92;
+          if (this.gain) this.gain.gain.value = 0;
+          this.playing = true;
+          this.startOffset = offset;
+          this.startedAt = this.ctx.currentTime;
+          await this.mediaElement.play();
+          this._startSource(this.mediaElement.currentTime);
+          return true;
+        } catch (error) {
+          this.playing = false;
+          this._stopSource();
+          if (this.gain) this.gain.gain.value = 0.92;
+          if (error && error.name === "NotAllowedError") {
+            throw error;
+          }
+          this.mediaFailed = true;
+          // Fall back to the decoded-buffer transport.
+        }
+      }
+
       this.playing = true;
       this._startSource(offset);
       return true;
@@ -184,12 +295,16 @@
       this._stopSource();
       const source = this.ctx.createBufferSource();
       source.buffer = this.buffer;
-      source.connect(this.gain);
+      source.connect(this.analyser);
       const token = ++this._token;
       const self = this;
 
       source.onended = function () {
         if (token !== self._token || self.source !== source) return;
+        if (self.mediaMode && self.mediaElement) {
+          self.source = null;
+          return;
+        }
         if (!self.playing) return;
         self.playing = false;
         self.source = null;
@@ -232,6 +347,13 @@
       const now = this.getTime();
       this.playing = false;
       this.startOffset = now;
+      if (this.mediaMode && this.mediaElement) {
+        try {
+          this.mediaElement.pause();
+        } catch (error) {
+          // Media element may already be paused.
+        }
+      }
       this._stopSource();
       this.features.kick = false;
       this.features.kickStrength = 0;
@@ -240,6 +362,18 @@
     seek(seconds) {
       if (!this.buffer) return 0;
       const target = V.clamp(Number(seconds) || 0, 0, Math.max(0, this.duration - 0.01));
+      if (this.mediaMode && this.mediaElement && !this.mediaFailed) {
+        try {
+          this.mediaElement.currentTime = target;
+        } catch (error) {
+          // Ignore invalid seek while metadata is loading.
+        }
+        this.startOffset = target;
+        if (this.playing) {
+          this._startSource(target);
+        }
+        return target;
+      }
       if (this.playing) {
         this._startSource(target);
       } else {
@@ -251,12 +385,26 @@
     stop() {
       this.playing = false;
       this.startOffset = 0;
+      if (this.mediaMode && this.mediaElement) {
+        try {
+          this.mediaElement.pause();
+          this.mediaElement.currentTime = 0;
+        } catch (error) {
+          // Media element may not be ready.
+        }
+      }
       this._stopSource();
       this._resetFeatures();
     }
 
     getTime() {
       if (!this.buffer) return 0;
+      if (this.mediaMode && this.mediaElement && !this.mediaFailed) {
+        if (this.playing) {
+          return V.clamp(this.mediaElement.currentTime, 0, this.duration);
+        }
+        return V.clamp(this.startOffset, 0, this.duration);
+      }
       if (!this.playing) return this.startOffset;
       return V.clamp(
         this.startOffset + Math.max(0, this.ctx.currentTime - this.startedAt),
