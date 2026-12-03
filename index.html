@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta name="theme-color" content="#04050b">
+  <meta name="description" content="VisualEX Player — visualizador de música reactivo inspirado en los BGA de DDR clásico. Carga tu audio y un chart .sm opcional.">
+  <title>VisualEX Player — Rhythm-Synced Visual Engine</title>
+  <link rel="stylesheet" href="css/styles.css?v=1.1.9">
+</head>
+<body>
+
+  <main id="stage-shell" aria-label="VisualEX Player">
+    <canvas id="stage" aria-hidden="true"></canvas>
+
+    <!-- CRT / vignette finish -->
+    <div class="crt-overlay" aria-hidden="true"></div>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <!-- ============ BRAND / DROP SCREEN ============ -->
+    <section id="idle-screen" class="idle-screen">
+      <div class="idle-inner">
+        <div class="logo-orbit" aria-hidden="true">
+          <span class="orbit-ring orbit-a"></span>
+          <span class="orbit-ring orbit-b"></span>
+          <span class="orbit-core"></span>
+        </div>
+        <p class="logo-kicker">RHYTHM SIMULATION VISUALIZER</p>
+        <h1 class="logo-title" aria-label="VisualEX Player">
+          <span class="logo-visual">Visual</span><span class="logo-ex">EX</span><span class="logo-cursor">_</span>
+        </h1>
+        <div class="logo-rule" aria-hidden="true"><span></span><i></i><span></span></div>
+        <p class="logo-subtitle">ALBERT TRUJILLO MUSIC ENGINEERING</p>
+
+        <div class="idle-drop">
+          <div class="drop-icon" aria-hidden="true">
+            <span class="drop-arrow">↓</span>
+            <span class="drop-tray"></span>
+          </div>
+          <p class="idle-loading-copy">ARRASTRA Y SUELTA <strong>AUDIO</strong> + <strong>.SM</strong></p>
+          <p class="idle-hint">MP3 · OGG · WAV <span>/</span> StepMania chart opcional</p>
+          <div class="idle-actions">
+            <button type="button" class="btn-primary" id="idle-audio-btn">
+              <span class="btn-glyph">▶</span> Cargar audio
+            </button>
+            <button type="button" class="btn-ghost" id="idle-chart-btn">
+              <span class="btn-glyph">+</span> Cargar .sm
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TRACK HUD (top left) ============ -->
+    <header id="track-hud" class="track-hud" aria-live="polite">
+      <div class="hud-eyebrow">
+        <span class="live-dot" id="live-dot"></span>
+        <span id="hud-mode">STANDBY</span>
+        <span class="hud-slash">//</span>
+        <span id="hud-source">NO SIGNAL</span>
+      </div>
+      <h2 id="hud-title" class="hud-title">VisualEX Player</h2>
+      <p id="hud-artist" class="hud-artist">Rhythm-Synced Visual Engine</p>
+      <div class="hud-tags">
+        <span id="hud-difficulty" class="hud-tag">AUDIO REACTIVE</span>
+        <span id="hud-bpm-mini" class="hud-tag dim">-- BPM</span>
+      </div>
+    </header>
+
+    <!-- ============ ARCADE TELEMETRY (top right) ============ -->
+    <aside id="telemetry" class="telemetry" aria-label="Telemetría de reproducción">
+      <div class="tele-head"><span>SYSTEM MONITOR</span><i></i><em id="tel-fps">60 FPS</em></div>
+      <div class="tele-grid">
+        <div class="tele-cell">
+          <span class="tele-label">BPM</span>
+          <strong id="tel-bpm">---</strong>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">BEAT</span>
+          <strong id="tel-beat">--.--</strong>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">BAR</span>
+          <strong id="tel-bar">1/4</strong>
+        </div>
+        <div class="tele-cell">
+          <span class="tele-label">STATE</span>
+          <strong id="tel-state" class="state-intro">IDLE</strong>
+        </div>
+      </div>
+      <div class="tele-scene">
+        <span class="tele-label">SCENE</span>
+        <span id="tel-scene">[--/16] Ambient</span>
+      </div>
+      <div class="tele-energy" aria-hidden="true"><i id="energy-fill"></i></div>
+    </aside>
+
+    <!-- ============ CENTERED TRACK TITLE (intro / outro) ============ -->
+    <div id="center-title" class="center-title" aria-live="polite" aria-hidden="true">
+      <div class="center-title-inner">
+        <span class="center-title-rule" aria-hidden="true"></span>
+        <h2 id="center-title-text" class="center-title-text">VisualEX Player</h2>
+        <p id="center-title-artist" class="center-title-artist">Rhythm-Synced Visual Engine</p>
+      </div>
+    </div>
+
+    <!-- ============ PAUSE / PLAY OVERLAY ============ -->
+    <button type="button" id="transport-overlay" class="transport-overlay" aria-label="Reanudar reproducción">
+      <span class="transport-icon">▶</span>
+      <span class="transport-copy"><b id="transport-label">PLAY</b><small>CLICK OR PRESS SPACE</small></span>
+    </button>
+
+    <!-- ============ DRAG & DROP OVERLAY ============ -->
+    <section id="drop-overlay" class="drop-overlay" aria-hidden="true">
+      <div class="drop-overlay-frame">
+        <span class="drop-overlay-kicker">VISUALEX INPUT BUFFER</span>
+        <strong>SUELTA TUS ARCHIVOS</strong>
+        <p>AUDIO (MP3 / OGG / WAV) &nbsp;+&nbsp; CHART .SM OPCIONAL</p>
+        <div class="drop-overlay-bars"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <!-- ============ CONTROL DECK ============ -->
+    <section id="control-deck" class="control-deck" aria-label="Panel de control">
+      <div class="deck-main">
+        <div class="deck-brand" aria-hidden="true">
+          <span class="deck-brand-mark">V<span>EX</span></span>
+          <span class="deck-brand-copy">PLAYER<small>V.1.0</small></span>
+        </div>
+
+        <div class="deck-files">
+          <button type="button" id="load-audio-btn" class="deck-btn">
+            <span class="deck-btn-icon">♪</span>
+            <span class="deck-btn-copy"><small>AUDIO</small><b id="audio-file-label">Cargar pista</b></span>
+          </button>
+          <button type="button" id="load-chart-btn" class="deck-btn">
+            <span class="deck-btn-icon">⌁</span>
+            <span class="deck-btn-copy"><small>CHART .SM</small><b id="chart-file-label">Opcional</b></span>
+          </button>
+        </div>
+
+        <button type="button" id="play-btn" class="play-btn" aria-label="Reproducir" disabled>
+          <span class="play-icon" id="play-icon">▶</span>
+          <span class="play-pulse"></span>
+        </button>
+
+        <div class="deck-status">
+          <span id="deck-status-mode">AUDIO REACTIVO LIBRE</span>
+          <small id="deck-status-chart">Sin chart cargado</small>
+        </div>
+      </div>
+
+      <div class="seek-row">
+        <span id="time-now" class="timecode">0:00.00</span>
+        <div class="seek-wrap">
+          <input id="seek" class="seek" type="range" min="0" max="1000" value="0" step="0.05" aria-label="Progreso de la pista" disabled>
+          <div class="seek-marks" aria-hidden="true">
+            <span id="mark-start" class="seek-mark mark-start" title="Inicio de pasos"><i></i><b>IN</b></span>
+            <span id="mark-end" class="seek-mark mark-end" title="Fin de pasos"><i></i><b>OUT</b></span>
+          </div>
+        </div>
+        <span id="time-total" class="timecode dim">0:00.00</span>
+      </div>
+
+      <div class="deck-bottom">
+        <label class="deck-field" for="difficulty-select">
+          <span>DIFICULTAD</span>
+          <select id="difficulty-select" disabled>
+            <option>Sin chart</option>
+          </select>
+        </label>
+
+        <label class="deck-field" for="quality-select">
+          <span>CALIDAD</span>
+          <select id="quality-select" aria-label="Modo de calidad gráfica">
+            <option value="auto">AUTO · 60 FPS</option>
+            <option value="high">ALTA</option>
+            <option value="performance">RENDIMIENTO</option>
+          </select>
+        </label>
+
+        <div class="deck-field offset-field">
+          <span>OFFSET MANUAL</span>
+          <div class="offset-control">
+            <button type="button" class="mini-btn" data-offset="-10" disabled aria-label="Offset menos 10 milisegundos">−10</button>
+            <button type="button" class="mini-btn" data-offset="-1" disabled aria-label="Offset menos 1 milisegundo">−1</button>
+            <b id="offset-value">+0 ms</b>
+            <button type="button" class="mini-btn" data-offset="1" disabled aria-label="Offset más 1 milisegundo">+1</button>
+            <button type="button" class="mini-btn" data-offset="10" disabled aria-label="Offset más 10 milisegundos">+10</button>
+            <button type="button" class="mini-btn reset-btn" id="offset-reset" disabled aria-label="Reiniciar offset">R</button>
+          </div>
+        </div>
+
+        <div class="deck-keys" aria-hidden="true">
+          <span><kbd>SPACE</kbd> PLAY</span>
+          <span><kbd>H</kbd> HIDE UI</span>
+          <span><kbd>←</kbd><kbd>→</kbd> SEEK</span>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <div id="loading-screen" class="loading-screen" aria-hidden="true">
+      <div class="loading-box">
+        <span class="loading-kicker">VISUALEX // LOADING</span>
+        <span class="loading-title" id="loading-label">DECODIFICANDO AUDIO</span>
+        <div class="loading-track"><i id="loading-bar"></i></div>
+      </div>
+    </div>
+
+    <div class="corner-code top-left" aria-hidden="true">EX-01</div>
+    <div class="corner-code bottom-right" aria-hidden="true">RHYTHM SYNC / 4-4</div>
+  </main>
+
+  <input type="file" id="audio-input" accept="audio/mpeg,audio/ogg,audio/wav,audio/x-wav,audio/wave,.mp3,.ogg,.wav" hidden>
+  <input type="file" id="chart-input" accept=".sm,text/plain" hidden>
+
+  <script src="js/utils.js?v=1.1.9"></script>
+  <script src="js/sm-parser.js?v=1.1.9"></script>
+  <script src="js/audio-engine.js?v=1.1.9"></script>
+  <script src="js/metadata.js?v=1.1.9"></script>
+  <script src="js/scenes.js?v=1.1.9"></script>
+  <script src="js/app.js?v=1.1.9"></script>
+</body>
+</html>
+
