@@ -1,6 +1,8 @@
 # VisualEX Player
 ### Rhythm Simulation Visualizer
 
+![VisualEX Player — Rhythm Simulation Visualizer](assets/visualex-preview.png)
+
 VisualEX Player es un visualizador de música arcade en tiempo real inspirado en los BGA y Random Movies de Dance Dance Revolution (3rd Mix → EXTREME). Está construido con HTML5, CSS y JavaScript modular, sin frameworks ni dependencias externas.
 
 Carga tu canción local en MP3, OGG o WAV y, opcionalmente, un chart `.sm` de StepMania. El visualizador sincroniza 16 escenas procedurales de Canvas 2D con el ritmo exacto del chart, los cambios de BPM y las paradas `#STOPS`. Si no hay chart, utiliza análisis FFT y detección de energía para generar una experiencia audio-reactiva.
