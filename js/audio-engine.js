@@ -38,6 +38,7 @@
       this._lastKickAt = -1;
       this._bassAverage = 0;
       this._previousBass = 0;
+      this._unlocked = false;
 
       this.features = {
         bass: 0,
@@ -75,6 +76,23 @@
         await this.ctx.resume();
       }
       return this.ctx;
+    }
+
+    async unlock() {
+      await this.ensureContext();
+      if (!this._unlocked && this.ctx.state === "running") {
+        try {
+          const buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+          const source = this.ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(this.ctx.destination);
+          source.start(0);
+        } catch (error) {
+          // Silent unlock is best-effort.
+        }
+        this._unlocked = true;
+      }
+      return this.ctx.state === "running";
     }
 
     async loadFile(file) {

@@ -605,6 +605,11 @@
       els.audioInput.click();
       return;
     }
+    try {
+      await S.audio.unlock();
+    } catch (error) {
+      // Audio unlock is best-effort; play() will report a blocked context.
+    }
     if (S.audio.playing) return;
     if (S.audio.getTime() >= S.audio.duration - 0.05) {
       S.audio.seek(0);
@@ -991,11 +996,21 @@
     }
     S.demoLoading = true;
     els.idleDemoBtn.disabled = true;
+    try {
+      await S.audio.unlock();
+    } catch (error) {
+      // The playback prompt remains available if the browser blocks audio.
+    }
     showLoading("GENERANDO PISTA DEMO");
     await new Promise(function (resolve) {
-      requestAnimationFrame(function () {
+      let settled = false;
+      const finish = function () {
+        if (settled) return;
+        settled = true;
         resolve();
-      });
+      };
+      requestAnimationFrame(finish);
+      setTimeout(finish, 120);
     });
     try {
       if (!S.demoFiles) S.demoFiles = V.DemoTrack.createFiles();
@@ -1297,6 +1312,16 @@
 
     document.addEventListener("pointermove", revealUI, { passive: true });
     document.addEventListener("pointerdown", revealUI, { passive: true });
+
+    const unlockAudio = function () {
+      S.audio.unlock().catch(function () {
+        // Audio unlock is best-effort and retried on Play.
+      });
+    };
+    document.addEventListener("pointerdown", unlockAudio, { once: true, passive: true });
+    document.addEventListener("touchstart", unlockAudio, { once: true, passive: true });
+    document.addEventListener("click", unlockAudio, { once: true });
+    document.addEventListener("keydown", unlockAudio, { once: true });
 
     document.addEventListener("keydown", function (event) {
       const target = event.target;
