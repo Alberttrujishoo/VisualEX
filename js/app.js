@@ -26,6 +26,7 @@
     idleScreen: $("idle-screen"),
     idleAudioBtn: $("idle-audio-btn"),
     idleChartBtn: $("idle-chart-btn"),
+    idleDemoBtn: $("idle-demo-btn"),
     audioInput: $("audio-input"),
     chartInput: $("chart-input"),
     loadAudioBtn: $("load-audio-btn"),
@@ -111,8 +112,11 @@
       sm: null,
       timeline: null,
       chartIndex: 0,
-      activeChart: null
+      activeChart: null,
+      isDemo: false
     },
+    demoLoading: false,
+    demoFiles: null,
     timing: {
       firstTime: null,
       lastTime: null
@@ -802,30 +806,36 @@
         ? "VisualEX Player — Rhythm-Synced Visual Engine"
         : title + " — VisualEX Player";
 
-    if (S.audio.buffer) {
-      els.hudMode.textContent = hasChartTiming() ? "CHART SYNC" : "FREE REACTIVE";
-    } else if (sm) {
-      els.hudMode.textContent = "CHART READY";
-    } else {
-      els.hudMode.textContent = "STANDBY";
-    }
+    const isDemo = !!S.media.isDemo;
+    document.title =
+      title === "VisualEX Player"
+        ? "VisualEX Player — Rhythm-Synced Visual Engine"
+        : title + " — VisualEX Player";
 
     if (hasChartTiming()) {
       els.hudSource.textContent =
-        (chart.type || "dance-single").toUpperCase() + " / " + (chart.difficulty || "CHART");
+        (isDemo ? "DEMO · " : "") +
+        (chart.type || "dance-single").toUpperCase() +
+        " / " +
+        (chart.difficulty || "CHART");
     } else if (S.audio.buffer) {
       els.hudSource.textContent = "FFT / AUTO BPM";
     } else {
       els.hudSource.textContent = "NO SIGNAL";
     }
 
-    els.audioFileLabel.textContent = S.media.audioName || "Cargar pista";
-    els.chartFileLabel.textContent = S.media.chartName || "Opcional";
+    els.audioFileLabel.textContent = isDemo
+      ? "Demo integrada"
+      : S.media.audioName || "Cargar pista";
+    els.chartFileLabel.textContent = isDemo
+      ? "Chart demo"
+      : S.media.chartName || "Opcional";
 
     if (hasChartTiming()) {
       const offset = sm ? sm.offset : 0;
-      els.deckStatusMode.textContent = "CHART SYNC · 4/4";
+      els.deckStatusMode.textContent = isDemo ? "DEMO · CHART SYNC" : "CHART SYNC · 4/4";
       els.deckStatusChart.textContent =
+        (isDemo ? "SYSTEM RAVE · " : "") +
         (chart.difficulty || "Chart") +
         (chart.meter ? " " + chart.meter : "") +
         " · " +
@@ -836,7 +846,7 @@
         "s" +
         (sm && sm.stops && sm.stops.length ? " · " + sm.stops.length + " STOPS" : "");
       els.hudDifficulty.textContent =
-        "CHART · " +
+        (isDemo ? "DEMO · " : "CHART · ") +
         (chart.difficulty || "UNKNOWN") +
         (chart.meter ? " " + chart.meter : "");
     } else if (sm && chart) {
@@ -851,7 +861,9 @@
 
     els.hudMode.textContent = S.audio.buffer
       ? hasChartTiming()
-        ? "CHART SYNC"
+        ? isDemo
+          ? "DEMO MODE"
+          : "CHART SYNC"
         : "FREE REACTIVE"
       : sm
         ? "CHART READY"
@@ -899,8 +911,9 @@
     }
   }
 
-  async function loadAudioFile(file) {
+  async function loadAudioFile(file, options) {
     if (!file) return;
+    const opts = options || {};
     showLoading("DECODIFICANDO AUDIO");
     S.audio.pause();
     S.hasStarted = false;
@@ -917,8 +930,9 @@
       ]);
       S.media.audioFile = file;
       S.media.audioName = file.name;
-      S.media.audioTitle = (metadata && metadata.title) || "";
-      S.media.audioArtist = (metadata && metadata.artist) || "";
+      S.media.audioTitle = opts.title || (metadata && metadata.title) || "";
+      S.media.audioArtist = opts.artist || (metadata && metadata.artist) || "";
+      S.media.isDemo = !!opts.demo;
       S.freeClock.reset(0);
       S.time = 0;
       S.timing.firstTime = null;
@@ -936,16 +950,19 @@
       refreshMarkers();
       updateProgress(true);
       updateTransportUI();
-      showToast(
-        "AUDIO LISTO // " + file.name + " · " + V.fmtTime(buffer.duration),
-        false
-      );
+      if (!opts.silent) {
+        showToast(
+          "AUDIO LISTO // " + file.name + " · " + V.fmtTime(buffer.duration),
+          false
+        );
+      }
       autoPlay = true;
     } catch (error) {
       S.media.audioFile = null;
       S.media.audioName = "";
       S.media.audioTitle = "";
       S.media.audioArtist = "";
+      S.media.isDemo = false;
       document.body.classList.remove("has-media");
       refreshMetadata();
       updateTransportUI();
@@ -966,6 +983,44 @@
     }
   }
 
+  async function startDemo() {
+    if (S.demoLoading) return;
+    if (!V.DemoTrack) {
+      showToast("El generador de demo no está disponible.", true);
+      return;
+    }
+    S.demoLoading = true;
+    els.idleDemoBtn.disabled = true;
+    showLoading("GENERANDO PISTA DEMO");
+    await new Promise(function (resolve) {
+      requestAnimationFrame(function () {
+        resolve();
+      });
+    });
+    try {
+      if (!S.demoFiles) S.demoFiles = V.DemoTrack.createFiles();
+      const demo = S.demoFiles;
+      await loadChartFile(demo.chartFile, { silent: true, demo: true });
+      await loadAudioFile(demo.audioFile, {
+        silent: true,
+        demo: true,
+        title: demo.title,
+        artist: demo.artist
+      });
+      showToast(
+        "DEMO // " + demo.title + " · " + demo.artist + " · pista y chart generados",
+        false
+      );
+    } catch (error) {
+      showToast("No se pudo iniciar la demo.", true);
+      console.error(error);
+    } finally {
+      hideLoading();
+      S.demoLoading = false;
+      els.idleDemoBtn.disabled = false;
+    }
+  }
+
   async function decodeSmFile(file) {
     const buffer = await file.arrayBuffer();
     let text = new TextDecoder("utf-8", { fatal: false }).decode(buffer);
@@ -980,8 +1035,9 @@
     return text;
   }
 
-  async function loadChartFile(file) {
+  async function loadChartFile(file, options) {
     if (!file) return;
+    const opts = options || {};
     showLoading("LEYENDO CHART .SM");
     try {
       const text = await decodeSmFile(file);
@@ -993,6 +1049,7 @@
       S.media.sm = sm;
       S.media.timeline = timeline;
       S.media.chartIndex = 0;
+      S.media.isDemo = !!opts.demo;
 
       populateDifficultySelect();
       const initialIndex = Math.max(
@@ -1009,15 +1066,17 @@
       S.director.clear();
       refreshMetadata();
       refreshMarkers();
-      showToast(
-        "CHART CARGADO // " +
-          sm.charts.length +
-          " dificultad" +
-          (sm.charts.length === 1 ? "" : "es") +
-          " · " +
-          (sm.title || file.name),
-        false
-      );
+      if (!opts.silent) {
+        showToast(
+          "CHART CARGADO // " +
+            sm.charts.length +
+            " dificultad" +
+            (sm.charts.length === 1 ? "" : "es") +
+            " · " +
+            (sm.title || file.name),
+          false
+        );
+      }
     } catch (error) {
       showToast(error && error.message ? error.message : "El archivo .sm no es válido.", true);
       console.error(error);
@@ -1187,6 +1246,7 @@
         els.chartInput.click();
       });
     });
+    els.idleDemoBtn.addEventListener("click", startDemo);
 
     els.audioInput.addEventListener("change", function () {
       const file = els.audioInput.files && els.audioInput.files[0];

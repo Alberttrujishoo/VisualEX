@@ -9,8 +9,11 @@ Carga tu canción local en MP3, OGG o WAV y, opcionalmente, un chart `.sm` de St
 
 La interfaz mantiene una estética Y2K / rave / arcade japonés, con HUD de telemetría, título y artista centrados durante la intro y el outro, cambio de escena cada 2 compases, panel de control auto-ocultable y un gobernador de calidad que reduce la resolución y complejidad antes de perder fluidez.
 
+Pulsa **PROBAR DEMO** en la pantalla inicial para cargar una pista hyper-techno y un chart `.sm` generados automáticamente en el navegador.
+
 ### Características
 
+- Demo integrada: pista y chart generados en el navegador, sin archivos externos.
 - 16 escenas procedurales de estética DDR arcade.
 - Parser `.sm`: título, artista, offset, BPM dinámico, `#STOPS`, dificultades y detección del primer/último paso.
 - Modo audio-reactivo libre con FFT y estimación de BPM.
